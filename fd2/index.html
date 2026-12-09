@@ -1,43 +1,84 @@
 <!doctype html>
-<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>炎龍騎士團 II｜本機遊戲啟動器</title>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>炎龍騎士團 II｜黃金城之謎</title>
 <link rel="stylesheet" href="https://v8.js-dos.com/latest/js-dos.css">
-<style>
-body{margin:0;background:#171a20;color:#f3eadb;font:16px/1.7 system-ui,sans-serif}main{max-width:960px;margin:7vh auto;padding:0 24px}h1{font: bold clamp(2rem,6vw,4rem)/1.2 serif;color:#f2c67b}label{display:block;margin:1.4rem 0}input{display:block;margin-top:.5rem;max-width:100%}button{font:inherit;padding:.5rem 1.4rem;background:#f2c67b;border:0;border-radius:4px;color:#211c16}#screen:not([hidden]){height:min(75vh,720px);background:black}small{color:#d3c8b8}
-</style>
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://v8.js-dos.com/latest/js-dos.js"></script>
-<main><h1>炎龍騎士團 II</h1><p>黃金城之謎 · DOS 版</p>
-<form id="setup"><label>遊戲資料夾<input type="file" id="folder" webkitdirectory required></label>
-<small>選取含 FD2.EXE 和遊戲資料的資料夾。使用光碟版時，可選取同時包含 FLAME2 資料夾與 Flame12.cue、Flame12.bin 的上一層。</small>
-<p>檔案會在此瀏覽器中讀取。重新整理頁面即可重新選取。</p><button>啟動遊戲</button></form>
-<p id="message" role="status"></p><div id="screen" hidden></div></main>
+<style>
+body{background:#171a20;color:#f5ead7;font:16px system-ui;margin:0}main{max-width:950px;margin:auto;padding:24px}h1{color:#f2c67b}button,input{font:inherit;margin:6px;padding:6px}#game:not([hidden]){height:65vh;background:#000}
+</style>
+<main>
+<h1>炎龍騎士團 II</h1>
+<p>黃金城之謎</p>
+<form id="setup">
+<label for="save">匯入存檔（選填）</label>
+<input id="save" type="file" accept=".sav">
+<button id="start">開始遊戲</button>
+</form>
+<div id="game" hidden></div>
+<p id="status" role="status"></p>
+<button id="download" hidden>下載 FD2.SAV</button>
 <script>
-const setup=document.querySelector('#setup'), screenArea=document.querySelector('#screen'), message=document.querySelector('#message');
-setup.onsubmit=async event=>{
+const setup = document.querySelector('#setup');
+const status = document.querySelector('#status');
+const game = document.querySelector('#game');
+const download = document.querySelector('#download');
+const start = document.querySelector('#start');
+let commandInterface;
+setup.addEventListener('submit', async event => {
   event.preventDefault();
-  const button=setup.querySelector('button');
-  button.disabled=true;
+  start.disabled = true;
   try {
-    if (!window.JSZip || !window.Dos) throw Error('模擬器下載失敗，請檢查網路並重新整理。');
-    const files=new Map(Array.from(document.querySelector('#folder').files,f=>[f.webkitRelativePath.split('/').slice(1).join('/').toUpperCase(),f]));
-    const dir=files.has('FLAME2/FD2.EXE')?'FLAME2/':'';
-    if (!files.has(dir+'FD2.EXE') || !files.has(dir+'FDTXT.DAT')) throw Error('找不到 FD2.EXE 或 FDTXT.DAT，請選取完整遊戲資料夾。');
-    message.textContent='正在讀取本機檔案…';
-    const zip=new JSZip();
-    for (const [path,file] of files) {
-      const name=path.slice(dir.length);
-      if (path.startsWith(dir) && /^[A-Z0-9_-]{1,8}\.(DAT|DIG|MDI|INI|BNK|OPL|AD|LST|SAV|EXE)$/.test(name) && (!name.endsWith('.EXE') || ['FD2.EXE','DOS4GW.EXE'].includes(name))) zip.file(name,file);
+    if (typeof Dos !== 'function') throw new Error('模擬器載入失敗，請重新整理。');
+    const save = document.querySelector('#save').files[0];
+    if (save && (!/\.sav$/i.test(save.name) || save.size === 0 || save.size > 1048576)) {
+      throw new Error('請選取有效的 FD2.SAV。');
     }
-    const cd=files.has('FLAME12.CUE') && files.has('FLAME12.BIN');
-    if(cd){for(const name of ['FLAME12.CUE','FLAME12.BIN']) zip.file(name,files.get(name));}
-    zip.file('.jsdos/dosbox.conf',['[dosbox]','memsize=32','[cpu]','cycles=auto','[autoexec]','mount c .','c:',cd?'imgmount d FLAME12.CUE -t iso':'','FD2.EXE'].join('\n'));
-    zip.file('.jsdos/jsdos.json','{"version":1}');
-    const url=URL.createObjectURL(await zip.generateAsync({type:'blob'}));
-    screenArea.hidden=false;
-    Dos(screenArea,{url,autoStart:true,theme:'dark',noCloud:true,onEvent:e=>{if(e==='ci-ready')message.textContent='點選遊戲畫面即可操作。';}});
-    setup.hidden=true;
-    message.textContent='正在啟動 DOS 模擬器…';
-  } catch(error){message.textContent=error.message;button.disabled=false;}
-};
-</script></html>
+    const initFs = save ? [{path: 'FD2.SAV', contents: new Uint8Array(await save.arrayBuffer())}] : [];
+    game.hidden = false;
+    status.textContent = '正在讀取原版遊戲檔…';
+    const parts = await Promise.all([0, 1, 2].map(async part => {
+      const response = await fetch('./game-' + part + '.bin');
+      if (!response.ok) throw new Error('遊戲檔載入失敗，請重新整理後再試。');
+      return response.blob();
+    }));
+    const bundleUrl = URL.createObjectURL(new Blob(parts, {type: 'application/zip'}));
+    Dos(game, {
+      url: bundleUrl,
+      initFs,
+      autoStart: true,
+      noCloud: true,
+      fsChanges: {local: false},
+      onEvent(event, instance) {
+        if (event !== 'ci-ready') return;
+        commandInterface = instance;
+        setup.hidden = true;
+        download.hidden = false;
+        status.textContent = '請先在遊戲內存檔，再按「下載 FD2.SAV」。重新整理可匯入其他存檔。';
+      }
+    });
+  } catch (error) {
+    status.textContent = error.message;
+    game.hidden = true;
+    start.disabled = false;
+  }
+});
+download.addEventListener('click', async () => {
+  try {
+    const bytes = await commandInterface.fsReadFile('FD2.SAV');
+    if (!bytes?.length) throw new Error('empty save');
+    const url = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'FD2.SAV';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    status.textContent = '讀取存檔失敗。請先在遊戲中完成存檔。';
+  }
+});
+</script>
+</main>
+</html>
+
