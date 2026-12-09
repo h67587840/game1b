@@ -39,7 +39,7 @@ setup.addEventListener('submit', async event => {
     game.hidden = false;
     status.textContent = '正在讀取原版遊戲檔…';
     const parts = await Promise.all([0, 1, 2].map(async part => {
-      const response = await fetch('./game-' + part + '.bin?v=audio2');
+      const response = await fetch('./game-' + part + '.bin?v=audio3');
       if (!response.ok) throw new Error('遊戲檔載入失敗，請重新整理後再試。');
       return response.blob();
     }));
@@ -81,6 +81,7 @@ download.addEventListener('click', async () => {
 </script>
 </main>
 </html>
+
 
 
 
